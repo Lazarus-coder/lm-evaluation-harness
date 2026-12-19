@@ -528,6 +528,7 @@ class TemplateAPI(TemplateLM):
             tmp_answers = (
                 self.parse_generations(
                     outputs=outputs,
+                    until=(gen_kwargs or {}).get("until"),
                 )
                 if generate
                 else self.parse_logprobs(
@@ -784,6 +785,7 @@ class TemplateAPI(TemplateLM):
                 for generated_text, context in zip(
                     self.parse_generations(
                         outputs=outputs,
+                        until=all_gen_kwargs[0].get("until"),
                         contexts=contexts,
                     ),
                     contexts,

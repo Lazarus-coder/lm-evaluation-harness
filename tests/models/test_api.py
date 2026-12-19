@@ -396,3 +396,126 @@ def test_localchatcompletion_remote_tokenizer_unauthenticated(monkeypatch):
     assert captured["verify_certificate"] is False
     assert captured["ca_cert_path"] is None
     assert captured["auth_token"] is None
+
+
+def test_responses_generate_until(monkeypatch):
+    from lm_eval.api.instance import Instance
+    from lm_eval.api.registry import get_model
+
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_AUTH_TOKEN)
+    api = get_model("openai-responses")(model="gpt-6.3-astra")
+    chat = [{"role": "user", "content": "Answer"}]
+    options = {"max_gen_toks": 800, "reasoning_effort": "low", "until": ["END"]}
+    req = Instance("generate_until", {}, (api.apply_chat_template(chat), options), 0)
+    with patch("requests.post") as post:
+        post.return_value.json.return_value = {
+            "status": "completed",
+            "output": [
+                {"type": "reasoning"},
+                {
+                    "type": "message",
+                    "phase": "commentary",
+                    "content": [{"type": "output_text", "text": "progress"}],
+                },
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "42ENDmore"}],
+                },
+            ],
+        }
+        assert api.generate_until([req]) == ["42"]
+        assert post.call_args.args == ("https://api.openai.com/v1/responses",)
+        assert post.call_args.kwargs["json"] == {
+            "model": "gpt-6.3-astra",
+            "input": chat,
+            "store": False,
+            "max_output_tokens": 800,
+            "reasoning": {"effort": "low"},
+        }
+
+
+def test_responses_reject_partial_answers_and_map_images():
+    from lm_eval.models.openai_completions import OpenAIResponses
+
+    api = OpenAIResponses(model="gpt-6.3-astra")
+    content = [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
+        {"type": "text", "text": "read"},
+    ]
+    request = api._create_payload(
+        [{"role": "user", "content": content}], gen_kwargs={"max_tokens": 512}
+    )
+    assert request["max_output_tokens"] == 512
+    assert request["input"][0]["content"] == [
+        {
+            "type": "input_image",
+            "image_url": content[0]["image_url"]["url"],
+            "detail": "auto",
+        },
+        {"type": "input_text", "text": "read"},
+    ]
+    assert api.parse_generations(
+        [
+            {
+                "status": "incomplete",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "partial"}],
+                    }
+                ],
+            },
+            {
+                "status": "completed",
+                "output": [{"type": "message", "content": [{"type": "refusal"}]}],
+            },
+            {"status": "completed", "output": []},
+        ]
+    ) == [None, None, None]
+    native = api._create_payload(
+        [{"role": "user", "content": "Answer"}], gen_kwargs={"max_output_tokens": 900}
+    )
+    assert native["max_output_tokens"] == 900
+    stop_only = {
+        "type": "message",
+        "content": [{"type": "output_text", "text": " END"}],
+    }
+    assert api.parse_generations(
+        {"status": "completed", "output": [stop_only]}, until="END"
+    ) == [None]
+    with pytest.raises(ValueError, match="apply_chat_template"):
+        api._create_payload("plain prompt")
+
+
+def test_responses_async_stops_before_caching(monkeypatch):
+    from lm_eval.models.openai_completions import OpenAIResponses
+
+    monkeypatch.setenv("OPENAI_API_KEY", TEST_AUTH_TOKEN)
+    api = OpenAIResponses(model="gpt-6.3-astra")
+    api.cache_hook = MagicMock()
+    response = MagicMock(ok=True)
+    response.json = AsyncMock(
+        return_value={
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "42#extra"}],
+                }
+            ],
+        }
+    )
+    session = MagicMock()
+    session.post.return_value = DummyAsyncContextManager(response)
+    chat = api.apply_chat_template([{"role": "user", "content": "Answer"}])
+    answers = asyncio.run(
+        api.amodel_call(
+            session,
+            asyncio.Semaphore(1),
+            [chat],
+            gen_kwargs={"until": "#"},
+            cache_keys=["key"],
+        )
+    )
+    assert answers == ["42"]
+    api.cache_hook.add_partial.assert_called_once_with("generate_until", "key", "42")

@@ -6,7 +6,11 @@ from typing import Any
 
 from lm_eval.api.registry import register_model
 from lm_eval.models.api_models import TemplateAPI
-from lm_eval.models.utils import handle_stop_sequences, postprocess_generated_text
+from lm_eval.models.utils import (
+    handle_stop_sequences,
+    normalize_gen_kwargs,
+    postprocess_generated_text,
+)
 
 
 eval_logger = logging.getLogger(__name__)
@@ -365,6 +369,69 @@ class OpenAIChatCompletion(LocalChatCompletion):
             output.pop("stop")
             output["temperature"] = 1
         return output
+
+
+@register_model("openai-responses")
+class OpenAIResponses(OpenAIChatCompletion):
+    """Stateless Responses API generation with local stop-sequence handling."""
+
+    def __init__(self, base_url="https://api.openai.com/v1/responses", **kwargs):
+        super().__init__(base_url=base_url, **kwargs)
+
+    def _create_payload(self, messages, gen_kwargs=None, **kwargs):
+        if not isinstance(messages, list) or not all(
+            isinstance(m, dict) for m in messages
+        ):
+            raise ValueError("openai-responses requires --apply_chat_template")
+        inputs = []
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, list):
+                content = [
+                    {
+                        "type": "input_image",
+                        "image_url": part["image_url"]["url"],
+                        "detail": part["image_url"].get("detail", "auto"),
+                    }
+                    if part["type"] == "image_url"
+                    else {"type": "input_text", "text": part["text"]}
+                    for part in content
+                ]
+            inputs.append({"role": message["role"], "content": content})
+
+        options = normalize_gen_kwargs(gen_kwargs or {}, self._max_gen_toks)
+        payload = {
+            "model": self.model,
+            "input": inputs,
+            "store": False,
+            "max_output_tokens": int(
+                options.get("max_output_tokens", options["max_gen_toks"])
+            ),
+        }
+        if effort := options.get("reasoning_effort"):
+            payload["reasoning"] = {"effort": effort}
+        return payload
+
+    def parse_generations(self, outputs, until=None, **kwargs):
+        answers = []
+        for response in outputs if isinstance(outputs, list) else [outputs]:
+            messages = [
+                item
+                for item in response.get("output", [])
+                if item["type"] == "message" and item.get("phase") != "commentary"
+            ]
+            parts = [part for message in messages for part in message["content"]]
+            if (
+                response.get("status") != "completed"
+                or any(m.get("status", "completed") != "completed" for m in messages)
+                or any(part["type"] != "output_text" for part in parts)
+            ):
+                answers.append(None)
+                continue
+            text = "".join(part["text"] for part in parts)
+            answer = postprocess_generated_text(text, until, self.think_end_token)
+            answers.append(answer if answer.strip() else None)
+        return answers
 
 
 @register_model("azure-openai-chat-completions")

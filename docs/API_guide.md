@@ -2,6 +2,18 @@
 
 The `TemplateAPI` class is a versatile superclass designed to facilitate the integration of various API-based language models into the lm-evaluation-harness framework. This guide will explain how to use and extend the `TemplateAPI` class to implement your own API models. If your API implements the OpenAI API you can use the `local-completions` or the `local-chat-completions` (defined [here](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/lm_eval/models/openai_completions.py)) model types, which can also serve as examples of how to effectively subclass this template.
 
+## OpenAI Responses
+
+For generation tasks, set `OPENAI_API_KEY` in the environment. This example makes a paid request for one evaluation item.
+
+```sh
+lm_eval --model openai-responses --model_args model=gpt-6.3-astra \
+  --apply_chat_template --tasks gsm8k --limit 1 \
+  --gen_kwargs max_gen_toks=4096,reasoning_effort=low
+```
+
+The adapter sends text and image inputs with `store: false`. It counts reasoning against the output limit and applies `until` locally to the final answer. Commentary and reasoning stay out of scoring. Refused, incomplete and empty outputs use the harness's missing-answer placeholder. It supports generation only and uses model defaults for sampling. Existing Chat Completions runs are unchanged.
+
 ## Overview
 
 The `TemplateAPI` class provides a template for creating API-based model implementations. It handles common functionalities such as:

@@ -49,6 +49,7 @@ MODEL_MAPPING = {
     "onnxruntime-genai": "lm_eval.models.onnxruntime_genai:ONNXRuntimeGenAILM",
     "openai-chat-completions": "lm_eval.models.openai_completions:OpenAIChatCompletion",
     "openai-completions": "lm_eval.models.openai_completions:OpenAICompletionsAPI",
+    "openai-responses": "lm_eval.models.openai_completions:OpenAIResponses",
     "openvino": "lm_eval.models.optimum_lm:OptimumLM",
     "habana": "lm_eval.models.optimum_habana:HabanaLM",
     "sglang": "lm_eval.models.sglang_causallms:SGLangLM",
