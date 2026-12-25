@@ -1,0 +1,29 @@
+{
+  "card_schema_version": 1,
+  "manifest_schema_version": 1,
+  "adapter_contract_version": 1,
+  "id": "lm-eval-afrixnli-prompt-5",
+  "status": "fork-validated",
+  "date": "2026-12-25",
+  "framework": "LM Evaluation Harness",
+  "question": "Does prompt 5 change the mapping between examples and targets while preserving each field's value counts?",
+  "baseline": {"revision": "65a25f43a712bceced763bcb2a1e31e16936253f", "prompt_version": "1.0"},
+  "candidate": {"revision": "5cd9d0e96ae2fa7d460794634fa90ba8282dc1f1", "prompt_version": "2.0"},
+  "records_compared": 29100,
+  "verdict": "semantic_drift",
+  "evaluations": [
+    {"name": "AfriXNLI direct test", "records": 10800, "changed_targets": 7200},
+    {"name": "AfriXNLI translated test", "records": 10200, "changed_targets": 6800},
+    {"name": "AfriXNLI direct validation pool", "records": 8100, "changed_targets": 5400}
+  ],
+  "evidence": {
+    "upstream_pr": "https://github.com/EleutherAI/lm-evaluation-harness/pull/5036",
+    "evalrepro": "https://github.com/seva9523/EvalRepro/tree/a8b6683816994fe876d93589b87afac7518c6736",
+    "workflow": "https://github.com/Lazarus-coder/lm-evaluation-harness/tree/reproduce/afrixnli/afrixnli-card"
+  },
+  "limitations": [
+    "The 21,000 test rows include translations. They are not 21,000 distinct underlying items.",
+    "The 8,100 validation rows are the available direct few-shot pool.",
+    "This checks rendered records without running a model. There is no upstream review of this comparison."
+  ]
+}
